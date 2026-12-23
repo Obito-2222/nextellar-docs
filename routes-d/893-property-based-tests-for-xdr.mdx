@@ -1,0 +1,89 @@
+---
+title: Property-Based Testing for XDR
+description: Test Stellar XDR encoders and decoders with generated values and round-trip properties.
+date: 2026-12-23
+---
+
+# Property-Based Testing for XDR
+
+XDR (External Data Representation) is the wire format used by Stellar transactions and many Soroban values. Example-based tests are useful for known inputs, but they cover only the cases a developer thinks to write. Property-based testing complements them by generating many valid inputs and checking invariants that should hold for every generated value.
+
+## Properties worth testing
+
+For an XDR type that supports encoding and decoding, useful properties include:
+
+- **Round-trip stability:** decoding an encoded value preserves the original value.
+- **Canonical encoding:** encoding a decoded value produces the same canonical bytes.
+- **Boundary coverage:** generated values include zero, maximum values, negative values where supported, empty collections, and large valid collections.
+- **Failure handling:** malformed or truncated input is rejected rather than silently accepted.
+
+Keep generators within the valid domain of the XDR type. A property test should not confuse invalid input rejection with a failure of a valid-value round trip.
+
+## JavaScript library: fast-check
+
+[fast-check](https://fast-check.dev/) is a property-based testing library for JavaScript and TypeScript. It integrates with common test runners and shrinks a failing generated case to a smaller example.
+
+Install it as a development dependency:
+
+```bash
+pnpm add -D fast-check
+```
+
+The following Vitest example generates unsigned 32-bit values, wraps each value in a Stellar `ScVal`, and verifies that the XDR bytes survive a decode/encode round trip:
+
+```ts
+import { describe, expect, it } from 'vitest';
+import fc from 'fast-check';
+import { xdr } from '@stellar/stellar-sdk';
+
+describe('ScVal XDR round trips', () => {
+  it('preserves generated u32 values after encoding and decoding', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 0xffff_ffff }),
+        (value) => {
+          const original = xdr.ScVal.scvU32(value);
+          const encoded = original.toXDR();
+          const decoded = xdr.ScVal.fromXDR(encoded, 'raw');
+
+          expect(decoded.toXDR()).toEqual(encoded);
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
+});
+```
+
+The property checks canonical XDR bytes, not merely a display representation. When testing a more complex value, construct it with the matching XDR type and compare its encoded bytes after decoding. For values whose encoding is intentionally non-canonical, compare the decoded fields instead.
+
+## Rust library: proptest
+
+For Rust code that works directly with Stellar XDR types, [proptest](https://docs.rs/proptest/latest/proptest/) provides generated inputs, composable strategies, and shrinking. It is a good fit for testing serialization helpers close to the Rust types that use them.
+
+A typical test strategy is:
+
+1. Define a strategy that produces valid values for the XDR type under test.
+2. Encode each generated value using the type's XDR writer.
+3. Decode the resulting bytes using the corresponding XDR reader.
+4. Assert that the decoded value equals the original value.
+5. Add separate strategies for boundary cases and malformed byte sequences.
+
+Use the XDR crate version already selected by the project so the test exercises the same generated types and serialization behavior as production code.
+
+## Practical guidance
+
+- Start with small, high-value properties such as round-trip stability before generating deeply nested values.
+- Set a reasonable run count in CI; increase it for scheduled or dedicated test jobs.
+- Keep a failing seed or regression example when a generated case reveals a bug.
+- Use shrinking output to understand the smallest input that violates the property.
+- Test both the SDK-level helper and any application-specific conversion layer. A correct XDR codec does not guarantee that an application's mapping between domain values and XDR fields is correct.
+
+Property-based tests complement known regression examples; they do not replace protocol fixtures or tests against values produced by other Stellar implementations.
+
+## Further reading
+
+- [Stellar XDR definitions](https://github.com/stellar/stellar-xdr)
+- [Stellar JavaScript SDK](https://github.com/stellar/js-stellar-base)
+- [fast-check documentation](https://fast-check.dev/)
+- [proptest documentation](https://docs.rs/proptest/latest/proptest/)

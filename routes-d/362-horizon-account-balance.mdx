@@ -1,0 +1,95 @@
+---
+title: Fetching an Account Balance with Horizon
+description: A minimal JavaScript example that reads a Stellar account and displays its asset balances through Horizon.
+date: 2026-12-23
+---
+
+# Fetching an Account Balance with Horizon
+
+Horizon exposes account details, including the balances held by a Stellar account. The Stellar JavaScript SDK provides a server client so an application can read this information without manually constructing an HTTP request.
+
+## Required import
+
+Install the SDK if it is not already part of your project:
+
+```bash
+pnpm add @stellar/stellar-sdk
+```
+
+Import the Horizon client:
+
+```js
+import { Horizon } from '@stellar/stellar-sdk';
+```
+
+## Minimal runnable example
+
+The example below queries the Stellar Testnet. Replace the sample public-key placeholder with a valid account public key that exists on Testnet.
+
+```js
+import { Horizon } from '@stellar/stellar-sdk';
+
+const server = new Horizon.Server('https://horizon-testnet.stellar.org');
+const publicKey = 'G...'; // Replace with an existing Testnet account public key.
+
+async function printAccountBalances() {
+  try {
+    const account = await server
+      .accounts()
+      .accountId(publicKey)
+      .call();
+
+    console.log(`Balances for ${publicKey}:`);
+
+    for (const balance of account.balances) {
+      console.log({
+        assetType: balance.asset_type,
+        assetCode: balance.asset_code ?? 'XLM',
+        assetIssuer: balance.asset_issuer ?? null,
+        balance: balance.balance,
+      });
+    }
+  } catch (error) {
+    console.error('Unable to fetch the account:', error);
+  }
+}
+
+await printAccountBalances();
+```
+
+The account endpoint returns a balance entry for each asset the account holds. Native XLM entries use `asset_type: "native"` and do not include an asset code or issuer, which is why the example supplies a readable fallback for those fields.
+
+## Expected output
+
+The exact values depend on the account and the ledger state. A response may look like this:
+
+```text
+Balances for G...:
+{
+  assetType: 'native',
+  assetCode: 'XLM',
+  assetIssuer: null,
+  balance: '100.0000000'
+}
+{
+  assetType: 'credit_alphanum4',
+  assetCode: 'USD',
+  assetIssuer: 'GISSUER...',
+  balance: '25.0000000'
+}
+```
+
+Balances are returned as decimal strings. Keep them as strings or use a decimal-safe numeric library when performing arithmetic; converting token amounts directly to JavaScript floating-point numbers can introduce rounding errors.
+
+## Notes
+
+- The account must exist on the selected network. A Testnet account can be funded using the network's public Friendbot service.
+- Use `https://horizon.stellar.org` for Mainnet accounts and the Testnet endpoint for Testnet accounts.
+- A missing account returns an HTTP not-found error. Handle that separately from temporary network or rate-limit errors in production.
+- Do not expose credentials in browser-side code. If your Horizon provider requires authentication, make the request through a server-side endpoint.
+
+## Related
+
+- [Stellar Horizon integration](/docs/integrations/horizon) — configuring Horizon in Nextellar
+- [Useful Horizon SDK helpers](/docs/guides/horizon-sdk-helpers) — account, history, and ledger queries
+- [Rate limiting Horizon requests](/docs/guides/rate-limiting-horizon-requests) — handling public endpoint quotas
